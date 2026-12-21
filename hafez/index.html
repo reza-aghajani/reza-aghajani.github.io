@@ -41,15 +41,15 @@ section{background:white;border:1px solid var(--line);border-radius:14px;box-sha
 .h{left:0;right:0;height:1px}
 .axis{background:#909eb7}
 .dot{position:absolute;transform:translate(-50%,-50%);border-radius:50%;background:#2960cb;cursor:pointer}
-.dot{width:7px;height:7px;background:#205acaad}
+.dot{padding:0;appearance:none;width:7px;height:7px;background:#205acaad}
 .dot:hover,.dot:focus-visible{outline:2px solid #0a327c;z-index:2}
 .dot.active{z-index:3}
 .dot.active::before{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:19px;height:19px;border-radius:50%;background:#d71932;outline:3px solid white;box-shadow:0 0 0 5px #d71932,0 0 0 11px #d7193226;pointer-events:none}
 #tip{position:absolute;z-index:4;background:#142c58;color:white;text-align:center;padding:9px 15px;border-radius:8px;width:max-content;max-width:95%;font-size:18px;text-decoration:none;box-shadow:0 4px 18px #162a5120}
 #tip{max-height:165px;overflow:auto;padding:3px 14px}
-#tip a{color:white;display:block;text-decoration:none;padding:6px 0}
-#tip a+a{border-top:1px solid #ffffff45}
-#tip a:hover{text-decoration:underline}
+#tip button{font:inherit;background:transparent;width:100%;border-radius:0;color:white;display:block;text-decoration:none;padding:6px 0}
+#tip button+button{border-top:1px solid #ffffff45}
+#tip button:hover{text-decoration:underline}
 small{display:block;font:12px/1.6 Inter,system-ui;color:#d2e1ff}
 #result{text-align:center;border-top:1px solid var(--line);padding:16px;background:#f6f9ff;border-radius:0 0 14px 14px}
 .pager{justify-content:center;font-size:14px}
@@ -105,7 +105,7 @@ h2{font-size:22px;margin:0}
 <span lang="fa" dir="rtl">فال بگیر</span></button>
 </header>
 <section aria-label="نقشهٔ غزل‌های حافظ">
-<div class="bar"><span class="count">۴۹۵ غزل</span><span>برای دیدن مصرع اول، نشانگر را روی نقطه ببرید یا آن را لمس کنید.</span></div>
+<div class="bar"><span class="count">۴۹۵ غزل</span><span>برای خواندن غزل، نقطه یا مصرع اول را انتخاب کنید.</span></div>
 <div id="chart">
 <div class="label top"><b lang="fa">آسایش</b></div>
 <div class="label bottom"><b lang="fa">رنج</b></div>
@@ -647,13 +647,11 @@ line('v',meanX,true);
 line('h',-meanY,true);
 
 const dots=poems.map((p,i)=>{
-  const dot=document.createElement('a');
+  const dot=document.createElement('button');
   dot.className='dot';
   dot.style.left=percent(p[3]);
   dot.style.top=percent(-p[4]);
-  dot.href=url(p);
-  dot.target='_blank';
-  dot.rel='noopener';
+  dot.type='button';
   dot.setAttribute('aria-label','غزل '+fa(p[0])+' — '+p[1]);
   dot.tabIndex=i===0?0:-1;
   dot.onfocus=()=>preview(i);
@@ -661,7 +659,6 @@ const dots=poems.map((p,i)=>{
   dot.onkeydown=e=>{
     const step={ArrowRight:1,ArrowLeft:-1,ArrowUp:1,ArrowDown:-1}[e.key];
     if(step){e.preventDefault();dots[(i+step+dots.length)%dots.length].focus()}
-    if(e.key===' '){e.preventDefault();select(i)}
   };
   plot.append(dot);
   return dot;
@@ -677,9 +674,9 @@ function preview(i){
   const nearby=dots.map((d,j)=>({j,dist:Math.hypot(d.offsetLeft-dot.offsetLeft,d.offsetTop-dot.offsetTop)}))
     .filter(o=>o.j!==i && o.dist<=8).sort((a,b)=>a.dist-b.dist);
   tip.replaceChildren(...[i,...nearby.map(o=>o.j)].map(j=>{
-    const p=poems[j],link=document.createElement('a'),label=document.createElement('small');
-    link.href=url(p);link.target='_blank';link.rel='noopener';
-    label.textContent='غزل '+fa(p[0])+' · گنجور ↗';
+    const p=poems[j],link=document.createElement('button'),label=document.createElement('small');
+    link.type='button';
+    label.textContent='غزل '+fa(p[0]);
     link.append(p[1],label);
     link.onclick=()=>select(j);
     return link;
@@ -710,21 +707,22 @@ chart.onpointermove=e=>{
   const i=nearest(e);
   if(i>=0)preview(i);else if(!tip.hidden)delayHide();
 };
+tip.onfocusin=()=>clearTimeout(timer);
+tip.onfocusout=delayHide;
 chart.onpointerleave=delayHide;
 document.addEventListener('keydown',e=>{if(e.key==='Escape')tip.hidden=true});
 chart.onclick=e=>{
   if(tip.contains(e.target))return;
   const i=nearest(e);
   if(i<0){tip.hidden=true;return}
-  if(e.target===dots[i] && (e.detail===0 || matchMedia('(hover:hover)').matches))return;
-  e.preventDefault();select(i,false);preview(i);
+  select(i);
 };
 function scoreText(x,y){
   const outcome=x<0?'فراق':x>0?'وصال':'سرانجام';
   const journey=y<0?'رنج':y>0?'آسایش':'مسیر';
   return outcome+' '+signed(x)+'　·　'+journey+' '+signed(y);
 }
-function select(i,scroll=true){
+function select(i){
   tip.hidden=true;
   if(selected>=0)dots[selected].classList.remove('active');
   selected=i;
@@ -749,7 +747,7 @@ function select(i,scroll=true){
   get('reading').querySelector('p').textContent=p[7];
   get('evidence').textContent='بیت '+fa(p[5])+' را در غزل ببینید ↑';
   get('result').hidden=false;
-  if(scroll)get('verse').firstElementChild.scrollIntoView({block:'nearest'});
+  get('verse').firstElementChild.scrollIntoView({block:'nearest'});
 }
 get('draw').onclick=()=>select(Math.floor(Math.random()*poems.length));
 get('prev').onclick=()=>select((selected+poems.length-1)%poems.length);

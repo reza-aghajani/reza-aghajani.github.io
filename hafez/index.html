@@ -51,6 +51,12 @@ small{display:block;font:12px/1.6 Inter,system-ui;color:#d2e1ff}
 #result{text-align:center;border-top:1px solid var(--line);padding:16px;background:#f6f9ff;border-radius:0 0 14px 14px}
 .pager{justify-content:center;font-size:14px}
 .pager button{padding:4px 10px;background:white;border:1px solid #ccd8ec;color:var(--blue)}
+.pager{flex-wrap:wrap;row-gap:6px;margin-bottom:14px}
+#share{gap:7px;font-size:16px;line-height:1.4}
+.pager button:hover{background:#e7efff}
+#shareBox{margin:0 auto 14px;max-width:390px;color:var(--muted);font-size:16px}
+#permalink{width:100%;border:1px solid #ccd8ec;border-radius:8px;background:white;color:var(--blue);padding:9px;font:14px system-ui;text-align:center}
+@media(max-width:540px){.pager{column-gap:6px}.pager button{padding:4px 8px}#share{font-size:15px;gap:4px}}
 #verse{white-space:pre-line;font-size:clamp(21px,2.5vw,27px);line-height:1.7;margin:7px 0}
 #scores{font-size:14px;color:#184599;font-weight:600}
 footer{padding:14px 4px 28px;color:var(--muted);font-size:13px}
@@ -135,7 +141,14 @@ mark{background:#ffedb0;color:inherit;border-radius:3px}
 <div id="tip" hidden></div>
 </div>
 <div id="result" tabindex="-1" hidden aria-live="polite">
-<div class="pager"><button id="prev" aria-label="غزل قبلی">→</button><a id="source" target="_blank" rel="noopener"></a><button id="next" aria-label="غزل بعدی">←</button></div>
+<div class="pager"><button id="prev" aria-label="غزل قبلی">→</button><a id="source" target="_blank" rel="noopener"></a><button id="next" aria-label="غزل بعدی">←</button>
+<button id="share" type="button" aria-controls="shareBox" aria-expanded="false">
+<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.5 15.4 6.5M8.6 13.5 15.4 17.5"/></svg>
+اشتراک‌گذاری</button></div>
+<div id="shareBox" hidden>
+<input id="permalink" readonly dir="ltr" aria-label="پیوند دائمی غزل">
+<div id="copyStatus" role="status"></div>
+</div>
 <div id="verse"></div>
 <div id="scores"></div><small id="unclear" style="color:var(--muted)"></small>
 <div id="reading"><h2>تعبیر</h2><p></p><a id="evidence" href="#key"></a></div>
@@ -833,10 +846,19 @@ for(const event of ['pointerdown','focusin']){
 }
 function select(i,term=''){
   tip.hidden=true;
+  get('shareBox').hidden=true;
+  get('share').setAttribute('aria-expanded','false');
+  get('copyStatus').textContent='';
   if(selected>=0)dots[selected].classList.remove('active');
   selected=i;
   dots[i].classList.add('active');
   const p=poems[i];
+  const link=new URL('/hafez/',location.href);
+  link.searchParams.set('ghazal',p[0]);
+  get('permalink').value=link.href;
+  if(location.protocol.startsWith('http') && new URLSearchParams(location.search).has('ghazal')){
+    history.replaceState(null,'',link);
+  }
   get('source').textContent='غزل '+fa(p[0])+' در گنجور ↗';
   get('source').href=url(p);
   const lines=couplets[i];
@@ -861,9 +883,30 @@ function select(i,term=''){
   get('result').hidden=false;
   get('verse').firstElementChild.scrollIntoView({block:'nearest'});
 }
+get('permalink').onclick=e=>e.target.select();
+get('share').onclick=async()=>{
+  const field=get('permalink'),link=field.value;
+  get('shareBox').hidden=false;
+  get('share').setAttribute('aria-expanded','true');
+  try{
+    await navigator.clipboard.writeText(link);
+    if(field.value===link)get('copyStatus').textContent='پیوند غزل کپی شد.';
+  }catch{
+    if(field.value!==link || get('shareBox').hidden)return;
+    get('copyStatus').textContent='برای اشتراک‌گذاری، پیوند بالا را کپی کنید.';
+    field.focus();
+    field.select();
+  }
+};
 get('draw').onclick=()=>select(Math.floor(Math.random()*poems.length));
 get('prev').onclick=()=>select((selected+poems.length-1)%poems.length);
 get('next').onclick=()=>select((selected+1)%poems.length);
+const requested=new URLSearchParams(location.search).get('ghazal');
+const initial=poems.findIndex(p=>String(p[0])===requested);
+if(initial>=0){
+  select(initial);
+  get('result').scrollIntoView({block:'start'});
+}
 </script>
 </body>
 </html>

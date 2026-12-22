@@ -89,6 +89,22 @@ h2{font-size:22px;margin:0}
  .label b{font-size:18px}#scores{font-size:17px}
  .dot{width:5px;height:5px} .dot.active::before{width:16px;height:16px}
 }
+#finder{position:relative;margin-bottom:16px;z-index:20}
+#finder svg{position:absolute;right:16px;top:15px;color:var(--blue);pointer-events:none}
+#query{width:100%;font:inherit;color:inherit;background:white;border:1px solid var(--line);border-radius:12px;padding:10px 46px 10px 14px}
+#query:focus{outline:2px solid #b6cffc;border-color:var(--blue)}
+#matches{position:absolute;inset-inline:0;top:calc(100% + 6px);border:1px solid var(--line);background:white;border-radius:12px;box-shadow:0 12px 32px #14244720;overflow:hidden}
+#summary{padding:7px 16px;font-size:16px;background:#f6f8fc;color:var(--muted)}
+#options{overflow:auto;max-height:min(44dvh,360px);overscroll-behavior:contain}
+#options [role=option]{display:grid;grid-template-columns:78px 1fr 1fr;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--line);cursor:pointer}
+#options small{color:var(--blue)}
+#options [aria-selected=true],#options [role=option]:hover{background:#edf3ff}
+mark{background:#ffedb0;color:inherit;border-radius:3px}
+@media(max-width:760px){
+ #options [role=option]{grid-template-columns:60px 1fr;gap:0 8px;padding:10px;font-size:16px}
+ #options small{grid-row:span 2}
+ #query{font-size:16px}
+}
 </style>
 </head>
 <body>
@@ -100,6 +116,14 @@ h2{font-size:22px;margin:0}
 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 3Q11 12 19 13Q11 14 10 22Q9 14 1 13Q9 12 10 3Z"/><path d="M19 1v8M15 5h8"/></svg>
 <span lang="fa" dir="rtl">فال بگیر</span></button>
 </header>
+<div id="finder" role="search">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+<input id="query" type="search" role="combobox" aria-label="جست‌وجوی غزل" placeholder="جست‌وجو در متن غزل‌ها یا شمارهٔ غزل" autocomplete="off" spellcheck="false" aria-controls="options" aria-expanded="false" aria-autocomplete="list">
+<div id="matches" hidden>
+<div id="summary" role="status"></div>
+<div id="options" role="listbox" aria-label="غزل‌های یافت‌شده"></div>
+</div>
+</div>
 <section aria-label="نقشهٔ غزل‌های حافظ">
 <div class="bar"><span class="count">۴۹۵ غزل</span><span>برای خواندن غزل، نقطه یا مصرع اول را انتخاب کنید.</span></div>
 <div id="chart">
@@ -110,7 +134,7 @@ h2{font-size:22px;margin:0}
 <div id="plot"></div>
 <div id="tip" hidden></div>
 </div>
-<div id="result" hidden aria-live="polite">
+<div id="result" tabindex="-1" hidden aria-live="polite">
 <div class="pager"><button id="prev" aria-label="غزل قبلی">→</button><a id="source" target="_blank" rel="noopener"></a><button id="next" aria-label="غزل بعدی">←</button></div>
 <div id="verse"></div>
 <div id="scores"></div><small id="unclear" style="color:var(--muted)"></small>
@@ -718,7 +742,96 @@ function scoreText(x,y){
   const journey=y<0?'رنج':y>0?'آسایش':'مسیر';
   return outcome+' '+signed(x)+'　·　'+journey+' '+signed(y);
 }
-function select(i){
+const query=get('query'),matches=get('matches'),options=get('options');
+function normalizeText(text){
+  return text.normalize('NFD').replace(/[\p{M}\s\u200c\u200dـ\p{P}]/gu,'')
+    .replace(/[يى]/g,'ی').replace(/ك/g,'ک')
+    .replace(/[۰-۹٠-٩]/g,d=>d.charCodeAt(0)%16);
+}
+const couplets=poems.map(p=>[[p[1],p[2]],...p[6]]);
+const searchIndex=couplets.map(rows=>rows.map(pair=>pair.map(normalizeText)));
+let cursor=-1;
+function closeMatches(){
+  matches.hidden=true;
+  query.setAttribute('aria-expanded','false');
+  query.removeAttribute('aria-activedescendant');
+  cursor=-1;
+}
+function highlight(text,term){
+  const span=document.createElement('span');
+  const at=normalizeText(text).indexOf(term);
+  if(at<0){span.textContent=text;return span}
+  const offsets=[];
+  for(let j=0;j<text.length;j++)if(normalizeText(text[j]))offsets.push(j);
+  const start=offsets[at],end=offsets[at+term.length-1]+1;
+  const mark=document.createElement('mark');
+  mark.textContent=text.slice(start,end);
+  span.append(text.slice(0,start),mark,text.slice(end));
+  return span;
+}
+function searchPoems(){
+  closeMatches();
+  options.replaceChildren();
+  const term=normalizeText(query.value);
+  if(!term)return;
+  const numeric=/^\d+$/.test(term);
+  const hits=[];
+  searchIndex.forEach((rows,i)=>{
+    if(numeric){
+      const id=String(poems[i][0]);
+      if(id.startsWith(term))hits.push({i,row:0,rank:id.length});
+      return;
+    }
+    const row=rows.findIndex(pair=>pair.some(half=>half.includes(term)));
+    if(row>=0)hits.push({i,row,rank:rows[0][0].startsWith(term)?0:row===0?1:2});
+  });
+  hits.sort((a,b)=>a.rank-b.rank);
+  const fragment=document.createDocumentFragment();
+  for(const {i,row} of hits){
+    const option=document.createElement('div'),label=document.createElement('small');
+    option.id='match-'+i;
+    option.setAttribute('role','option');
+    label.textContent='غزل '+fa(poems[i][0]);
+    option.append(label,...couplets[i][row].map(text=>highlight(text,term)));
+    option.onclick=()=>chooseMatch(i,term);
+    fragment.append(option);
+  }
+  options.append(fragment);
+  get('summary').textContent=hits.length?fa(hits.length)+' غزل یافت شد':'غزلی یافت نشد. واژهٔ دیگری را امتحان کنید.';
+  matches.hidden=false;
+  options.scrollTop=0;
+  query.setAttribute('aria-expanded','true');
+}
+function chooseMatch(i,term){
+  closeMatches();
+  query.blur();
+  select(i,term);
+  get('result').focus({preventScroll:true});
+  get('result').scrollIntoView({block:'start'});
+}
+query.oninput=searchPoems;
+query.onfocus=searchPoems;
+query.onclick=()=>{if(matches.hidden)searchPoems()};
+query.onkeydown=e=>{
+  if(e.isComposing)return;
+  if(e.key==='Escape'&&!matches.hidden){e.preventDefault();closeMatches();return}
+  if(e.key==='Enter'&&!matches.hidden){options.children[Math.max(cursor,0)]?.click();return}
+  if(!['ArrowDown','ArrowUp'].includes(e.key))return;
+  e.preventDefault();
+  if(matches.hidden)searchPoems();
+  const n=options.childElementCount;
+  if(!n)return;
+  options.children[cursor]?.removeAttribute('aria-selected');
+  cursor=e.key==='ArrowDown'?(cursor+1)%n:cursor<=0?n-1:cursor-1;
+  const option=options.children[cursor];
+  option.setAttribute('aria-selected','true');
+  query.setAttribute('aria-activedescendant',option.id);
+  option.scrollIntoView({block:'nearest'});
+};
+for(const event of ['pointerdown','focusin']){
+  document.addEventListener(event,e=>{if(!get('finder').contains(e.target))closeMatches()});
+}
+function select(i,term=''){
   tip.hidden=true;
   if(selected>=0)dots[selected].classList.remove('active');
   selected=i;
@@ -726,14 +839,17 @@ function select(i){
   const p=poems[i];
   get('source').textContent='غزل '+fa(p[0])+' در گنجور ↗';
   get('source').href=url(p);
-  const lines=[[p[1],p[2]],...p[6]];
+  const lines=couplets[i];
   get('verse').replaceChildren(...lines.map((pair,index)=>{
     const row=document.createElement('div');
     if(index+1===p[5])row.id='key';
     for(const text of pair){
-      const half=document.createElement('span');
-      half.textContent=text;
-      row.append(half);
+      if(term)row.append(highlight(text,term));
+      else{
+        const half=document.createElement('span');
+        half.textContent=text;
+        row.append(half);
+      }
     }
     return row;
   }));
